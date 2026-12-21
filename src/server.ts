@@ -11,6 +11,8 @@ import { categoryRoutes } from "./modules/category/category.route.js";
 import { packageRoutes } from "./modules/package/package.route.js";
 import { bookingRoutes } from "./modules/booking/booking.route.js";
 import { reviewRoutes } from "./modules/review/review.route.js";
+import { PaymentController } from "./modules/payment/payment.controller.js";
+import { paymentRoutes } from "./modules/payment/payment.route.js";
 
 const app: Express = express();
 
@@ -24,6 +26,14 @@ app.use(
     credentials: true,
   })
 );
+
+// Stripe webhook must receive the raw Buffer body before express.json() parses requests
+app.post(
+  "/api/v1/payments/webhook",
+  express.raw({ type: "application/json" }),
+  PaymentController.handleStripeWebhook
+);
+
 app.use(express.json());
 
 app.get("/", (_req: Request, res: Response) => {
@@ -34,6 +44,7 @@ app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/packages", packageRoutes);
 app.use("/api/v1/bookings", bookingRoutes);
 app.use("/api/v1/reviews", reviewRoutes);
+app.use("/api/v1/payments", paymentRoutes);
 
 // 404 handler for unmatched routes
 app.use((req: Request, res: Response) => {
