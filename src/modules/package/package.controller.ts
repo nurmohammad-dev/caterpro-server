@@ -4,7 +4,12 @@ import {
   CategoryService,
   isValidObjectId,
 } from "../category/category.service.js";
-import type { TMenuItem, TPackage } from "./package.interface.js";
+import type {
+  TMenuItem,
+  TPackage,
+  TPackageQuery,
+  TPackageSortOption,
+} from "./package.interface.js";
 import { PackageService } from "./package.service.js";
 
 type TMenuNormalizeResult =
@@ -60,11 +65,106 @@ const parseImages = (rawImages: unknown): string[] => {
     .filter(Boolean);
 };
 
-const getAllPackages = async (_req: Request, res: Response) => {
-  const packages = await PackageService.getAllPackages();
+const getQueryString = (value: unknown): string =>
+  typeof value === "string" ? value.trim() : "";
+
+const getAllPackages = async (req: Request, res: Response) => {
+  // Express 5 req.query is read-only; extract string values safely
+  const search = getQueryString(req.query.search);
+  const category = getQueryString(req.query.category);
+  const minPriceRaw = getQueryString(req.query.minPrice);
+  const maxPriceRaw = getQueryString(req.query.maxPrice);
+  const sortRaw = getQueryString(req.query.sort);
+  const featuredRaw = getQueryString(req.query.featured);
+  const includeUnavailableRaw = getQueryString(req.query.includeUnavailable);
+  const pageRaw = getQueryString(req.query.page);
+  const limitRaw = getQueryString(req.query.limit);
+
+  const query: TPackageQuery = {
+    page: 1,
+    limit: 9,
+  };
+
+  if (search) query.search = search;
+  if (category) query.category = category;
+
+  // Validate numeric price range bounds
+  if (minPriceRaw !== "") {
+    const minPrice = Number(minPriceRaw);
+    if (!Number.isFinite(minPrice) || minPrice < 0) {
+      res.status(400).json({
+        success: false,
+        message: "minPrice must be a non-negative number",
+      });
+      return;
+    }
+    query.minPrice = minPrice;
+  }
+
+  if (maxPriceRaw !== "") {
+    const maxPrice = Number(maxPriceRaw);
+    if (!Number.isFinite(maxPrice) || maxPrice < 0) {
+      res.status(400).json({
+        success: false,
+        message: "maxPrice must be a non-negative number",
+      });
+      return;
+    }
+    query.maxPrice = maxPrice;
+  }
+
+  if (
+    query.minPrice !== undefined &&
+    query.maxPrice !== undefined &&
+    query.minPrice > query.maxPrice
+  ) {
+    res.status(400).json({
+      success: false,
+      message: "minPrice cannot be greater than maxPrice",
+    });
+    return;
+  }
+
+  // Allow only supported sort values
+  const allowedSorts: TPackageSortOption[] = [
+    "price_asc",
+    "price_desc",
+    "newest",
+  ];
+  if (sortRaw && allowedSorts.includes(sortRaw as TPackageSortOption)) {
+    query.sort = sortRaw as TPackageSortOption;
+  }
+
+  if (featuredRaw === "true") {
+    query.featured = true;
+  }
+
+  // TODO (Auth): Restrict includeUnavailable=true to Admin and Manager roles once JWT middleware is added
+  if (includeUnavailableRaw === "true") {
+    query.includeUnavailable = true;
+  }
+
+  // Parse and clamp pagination parameters to safe ranges
+  if (pageRaw !== "") {
+    const parsedPage = Number.parseInt(pageRaw, 10);
+    if (Number.isFinite(parsedPage) && parsedPage >= 1) {
+      query.page = parsedPage;
+    }
+  }
+
+  if (limitRaw !== "") {
+    const parsedLimit = Number.parseInt(limitRaw, 10);
+    if (Number.isFinite(parsedLimit) && parsedLimit >= 1) {
+      query.limit = Math.min(parsedLimit, 50);
+    }
+  }
+
+  const { packages, meta } = await PackageService.getAllPackages(query);
+
   res.status(200).json({
     success: true,
     message: "Packages retrieved successfully",
+    meta,
     data: packages,
   });
 };
@@ -102,7 +202,7 @@ const createPackage = async (req: Request, res: Response) => {
     typeof body.additionalInfo === "string" ? body.additionalInfo.trim() : "";
   const businessName =
     typeof body.businessName === "string" ? body.businessName.trim() : "";
-    
+  // TODO (Auth): Read managerEmail from verified JWT (req.user) once BetterAuth is integrated
   const managerEmail =
     typeof body.managerEmail === "string" ? body.managerEmail.trim() : "";
   const isAvailable =

@@ -28,3 +28,18 @@ export type TPackage = {
 };
 
 export type TPackageCreatePayload = Omit<TPackage, "createdAt" | "updatedAt">;
+
+
+export type TPackageSortOption = "price_asc" | "price_desc" | "newest";
+
+export type TPackageQuery = {
+  search?: string;
+  category?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: TPackageSortOption;
+  featured?: boolean;
+  includeUnavailable?: boolean;
+  page: number;
+  limit: number;
+};
