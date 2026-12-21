@@ -1,11 +1,48 @@
-import express, { type Express, type Request, type Response } from "express";
+import cors from "cors";
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import { env } from "./config/env.js";
 import { closeDB, connectDB } from "./config/db.js";
+import { categoryRoutes } from "./modules/category/category.route.js";
 
 const app: Express = express();
 
+const allowedOrigins = Array.from(
+  new Set(["http://localhost:3000", env.CLIENT_URL])
+);
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  })
+);
+app.use(express.json());
+
 app.get("/", (_req: Request, res: Response) => {
   res.send("CaterPro Server is running!");
+});
+
+app.use("/api/v1/categories", categoryRoutes);
+
+
+app.use((req: Request, res: Response) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+    path: req.originalUrl,
+  });
+});
+
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(err);
+  const message = err instanceof Error ? err.message : "Something went wrong";
+  res.status(500).json({ success: false, message });
 });
 
 async function bootstrap() {
