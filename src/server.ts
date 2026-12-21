@@ -8,6 +8,7 @@ import express, {
 import { env } from "./config/env.js";
 import { closeDB, connectDB } from "./config/db.js";
 import { categoryRoutes } from "./modules/category/category.route.js";
+import { packageRoutes } from "./modules/package/package.route.js";
 
 const app: Express = express();
 
@@ -28,7 +29,7 @@ app.get("/", (_req: Request, res: Response) => {
 });
 
 app.use("/api/v1/categories", categoryRoutes);
-
+app.use("/api/v1/packages", packageRoutes);
 
 app.use((req: Request, res: Response) => {
   res.status(404).json({
