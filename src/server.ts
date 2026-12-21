@@ -10,6 +10,7 @@ import { closeDB, connectDB } from "./config/db.js";
 import { categoryRoutes } from "./modules/category/category.route.js";
 import { packageRoutes } from "./modules/package/package.route.js";
 import { bookingRoutes } from "./modules/booking/booking.route.js";
+import { reviewRoutes } from "./modules/review/review.route.js";
 
 const app: Express = express();
 
@@ -32,6 +33,7 @@ app.get("/", (_req: Request, res: Response) => {
 app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/packages", packageRoutes);
 app.use("/api/v1/bookings", bookingRoutes);
+app.use("/api/v1/reviews", reviewRoutes);
 
 // 404 handler for unmatched routes
 app.use((req: Request, res: Response) => {
@@ -42,6 +44,7 @@ app.use((req: Request, res: Response) => {
   });
 });
 
+// Global error handler (Express 5 forwards rejected async errors here automatically)
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error(err);
   const message = err instanceof Error ? err.message : "Something went wrong";
