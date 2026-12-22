@@ -13,6 +13,7 @@ import { bookingRoutes } from "./modules/booking/booking.route.js";
 import { reviewRoutes } from "./modules/review/review.route.js";
 import { PaymentController } from "./modules/payment/payment.controller.js";
 import { paymentRoutes } from "./modules/payment/payment.route.js";
+import { analyticsRoutes } from "./modules/analytics/analytics.route.js";
 
 const app: Express = express();
 
@@ -45,6 +46,7 @@ app.use("/api/v1/packages", packageRoutes);
 app.use("/api/v1/bookings", bookingRoutes);
 app.use("/api/v1/reviews", reviewRoutes);
 app.use("/api/v1/payments", paymentRoutes);
+app.use("/api/v1/analytics", analyticsRoutes);
 
 // 404 handler for unmatched routes
 app.use((req: Request, res: Response) => {
