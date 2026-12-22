@@ -25,9 +25,15 @@ const getQueryString = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
 const getAllPayments = async (req: Request, res: Response) => {
-  // TODO (Auth): Restrict records by req.user role and email once BetterAuth JWT is integrated
-  const customerEmail = getQueryString(req.query.customerEmail);
-  const managerEmail = getQueryString(req.query.managerEmail);
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
+  const customerEmailParam = getQueryString(req.query.customerEmail);
+  const managerEmailParam = getQueryString(req.query.managerEmail);
   const bookingId = getQueryString(req.query.bookingId);
   const statusRaw = getQueryString(req.query.status);
   const providerRaw = getQueryString(req.query.provider);
@@ -40,8 +46,17 @@ const getAllPayments = async (req: Request, res: Response) => {
     limit: 10,
   };
 
-  if (customerEmail) query.customerEmail = customerEmail;
-  if (managerEmail) query.managerEmail = managerEmail;
+  // Scope payment history strictly by authenticated role
+  if (req.user.role === "customer") {
+    query.customerEmail = req.user.email;
+  } else if (req.user.role === "manager") {
+    query.managerEmail = req.user.email;
+    if (customerEmailParam) query.customerEmail = customerEmailParam;
+  } else {
+    if (customerEmailParam) query.customerEmail = customerEmailParam;
+    if (managerEmailParam) query.managerEmail = managerEmailParam;
+  }
+
   if (search) query.search = search;
 
   if (bookingId) {
@@ -103,6 +118,13 @@ const getAllPayments = async (req: Request, res: Response) => {
 };
 
 const getPaymentById = async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid payment ID" });
@@ -112,6 +134,21 @@ const getPaymentById = async (req: Request<{ id: string }>, res: Response) => {
   const payment = await PaymentService.getPaymentById(id);
   if (!payment) {
     res.status(404).json({ success: false, message: "Payment not found" });
+    return;
+  }
+
+  const isAdmin = req.user.role === "admin";
+  const isCustomerOwner =
+    String(payment.customerEmail ?? "").toLowerCase() === req.user.email;
+  const isAssignedManager =
+    req.user.role === "manager" &&
+    String(payment.managerEmail ?? "").toLowerCase() === req.user.email;
+
+  if (!isAdmin && !isCustomerOwner && !isAssignedManager) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you do not have access to this payment record",
+    });
     return;
   }
 
@@ -126,9 +163,37 @@ const getPaymentsByBookingId = async (
   req: Request<{ bookingId: string }>,
   res: Response
 ) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { bookingId } = req.params;
   if (!isValidObjectId(bookingId)) {
     res.status(400).json({ success: false, message: "Invalid bookingId" });
+    return;
+  }
+
+  const booking = await BookingService.getBookingById(bookingId);
+  if (!booking) {
+    res.status(404).json({ success: false, message: "Booking not found" });
+    return;
+  }
+
+  const isAdmin = req.user.role === "admin";
+  const isCustomerOwner =
+    String(booking.customerEmail ?? "").toLowerCase() === req.user.email;
+  const isAssignedManager =
+    req.user.role === "manager" &&
+    String(booking.managerEmail ?? "").toLowerCase() === req.user.email;
+
+  if (!isAdmin && !isCustomerOwner && !isAssignedManager) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you do not have access to payments for this booking",
+    });
     return;
   }
 
@@ -142,6 +207,13 @@ const getPaymentsByBookingId = async (
 };
 
 const createCheckoutSession = async (req: Request, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const body = req.body ?? {};
   const bookingId =
     typeof body.bookingId === "string" ? body.bookingId.trim() : "";
@@ -173,7 +245,14 @@ const createCheckoutSession = async (req: Request, res: Response) => {
     return;
   }
 
-  // TODO (Auth): Verify req.user.email owns this booking once BetterAuth JWT is integrated
+  if (String(booking.customerEmail ?? "").toLowerCase() !== req.user.email) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only pay for your own bookings",
+    });
+    return;
+  }
+
   if (booking.bookingStatus !== "Completed") {
     res.status(400).json({
       success: false,
@@ -217,8 +296,8 @@ const createCheckoutSession = async (req: Request, res: Response) => {
 
   const snapshot = (booking.packageSnapshot ?? {}) as Record<string, unknown>;
   const packageName = String(snapshot.name ?? "CaterPro Catering Booking");
-  const customerEmail = String(booking.customerEmail ?? "");
-  const customerName = String(booking.customerName ?? "");
+  const customerEmail = req.user.email;
+  const customerName = String(booking.customerName ?? req.user.name);
   const managerEmail = String(booking.managerEmail ?? "");
   const currency = env.STRIPE_CURRENCY || "bdt";
   const transactionId = `TXN-${randomUUID()}`;
@@ -283,6 +362,13 @@ const createCheckoutSession = async (req: Request, res: Response) => {
 };
 
 const verifyPayment = async (req: Request, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const body = req.body ?? {};
   const sessionId =
     typeof body.sessionId === "string" ? body.sessionId.trim() : "";
@@ -315,6 +401,26 @@ const verifyPayment = async (req: Request, res: Response) => {
       return;
     }
     throw error;
+  }
+
+  // Ensure customers can only verify their own Stripe checkout session
+  const metadataCustomerEmail = (session.metadata?.customerEmail ?? "")
+    .trim()
+    .toLowerCase();
+  const sessionCustomerEmail = (session.customer_email ?? "")
+    .trim()
+    .toLowerCase();
+  const ownerEmail = metadataCustomerEmail || sessionCustomerEmail;
+
+  if (
+    req.user.role !== "admin" &&
+    (!ownerEmail || ownerEmail !== req.user.email)
+  ) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only verify your own payment session",
+    });
+    return;
   }
 
   const result = await PaymentService.finalizePaidSession(session);

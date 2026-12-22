@@ -20,8 +20,10 @@ export type TReviewCreatePayload = Omit<TReview, "createdAt" | "updatedAt">;
 export type TReviewQuery = {
   packageId?: string;
   managerEmail?: string;
+  customerEmail?: string;
   minRating?: number;
   sort?: TReviewSortOption;
+  includeCustomerEmail?: boolean;
   page: number;
   limit: number;
 };

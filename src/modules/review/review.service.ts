@@ -20,6 +20,13 @@ const getAllReviews = async (query: TReviewQuery) => {
     };
   }
 
+  if (query.customerEmail) {
+    filter.customerEmail = {
+      $regex: `^${escapeRegex(query.customerEmail)}$`,
+      $options: "i",
+    };
+  }
+
   if (query.minRating !== undefined) {
     filter.rating = { $gte: query.minRating };
   }
@@ -31,9 +38,14 @@ const getAllReviews = async (query: TReviewQuery) => {
 
   const skip = (query.page - 1) * query.limit;
 
+  // Hide customerEmail from public review listings to protect user privacy
+  const findOptions = query.includeCustomerEmail
+    ? {}
+    : { projection: { customerEmail: 0 } };
+
   const [reviews, total, statsResult] = await Promise.all([
     reviewsCollection
-      .find(filter)
+      .find(filter, findOptions)
       .sort(sortStage)
       .skip(skip)
       .limit(query.limit)

@@ -1,14 +1,33 @@
 import { Router } from "express";
+import {
+  optionalAuth,
+  requireRoles,
+  verifyToken,
+} from "../../middlewares/auth.js";
 import { ReviewController } from "./review.controller.js";
 
 const router = Router();
 
 // Public routes for homepage testimonials and package details page
-router.get("/", ReviewController.getAllReviews);
-router.get("/booking/:bookingId", ReviewController.getReviewByBookingId);
+router.get("/", optionalAuth, ReviewController.getAllReviews);
 
-// TODO (Auth): Protect POST and DELETE with verifyToken and role/ownership checks
-router.post("/", ReviewController.createReview);
-router.delete("/:id", ReviewController.deleteReview);
+// Protected routes for viewing booking review status and managing reviews
+router.get(
+  "/booking/:bookingId",
+  verifyToken,
+  ReviewController.getReviewByBookingId
+);
+router.post(
+  "/",
+  verifyToken,
+  requireRoles("customer"),
+  ReviewController.createReview
+);
+router.delete(
+  "/:id",
+  verifyToken,
+  requireRoles("customer", "admin"),
+  ReviewController.deleteReview
+);
 
 export const reviewRoutes = router;

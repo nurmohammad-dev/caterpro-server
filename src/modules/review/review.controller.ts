@@ -11,6 +11,8 @@ const getQueryString = (value: unknown): string =>
 const getAllReviews = async (req: Request, res: Response) => {
   const packageId = getQueryString(req.query.packageId);
   const managerEmail = getQueryString(req.query.managerEmail);
+  const customerEmailRaw = getQueryString(req.query.customerEmail);
+  const mineRaw = getQueryString(req.query.mine);
   const minRatingRaw = getQueryString(req.query.minRating);
   const sortRaw = getQueryString(req.query.sort);
   const pageRaw = getQueryString(req.query.page);
@@ -19,6 +21,7 @@ const getAllReviews = async (req: Request, res: Response) => {
   const query: TReviewQuery = {
     page: 1,
     limit: 10,
+    includeCustomerEmail: req.user?.role === "admin",
   };
 
   if (packageId) {
@@ -34,6 +37,32 @@ const getAllReviews = async (req: Request, res: Response) => {
 
   if (managerEmail) {
     query.managerEmail = managerEmail;
+  }
+
+  if (mineRaw === "true") {
+    if (!req.user) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required to view your reviews",
+      });
+      return;
+    }
+    query.customerEmail = req.user.email;
+    query.includeCustomerEmail = true;
+  } else if (customerEmailRaw) {
+    const requestedEmail = customerEmailRaw.toLowerCase();
+    if (
+      !req.user ||
+      (req.user.role !== "admin" && requestedEmail !== req.user.email)
+    ) {
+      res.status(403).json({
+        success: false,
+        message: "Forbidden: you cannot filter reviews by another customer email",
+      });
+      return;
+    }
+    query.customerEmail = requestedEmail;
+    query.includeCustomerEmail = true;
   }
 
   if (minRatingRaw !== "") {
@@ -82,9 +111,37 @@ const getReviewByBookingId = async (
   req: Request<{ bookingId: string }>,
   res: Response
 ) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { bookingId } = req.params;
   if (!isValidObjectId(bookingId)) {
     res.status(400).json({ success: false, message: "Invalid bookingId" });
+    return;
+  }
+
+  const booking = await BookingService.getBookingById(bookingId);
+  if (!booking) {
+    res.status(404).json({ success: false, message: "Booking not found" });
+    return;
+  }
+
+  const isAdmin = req.user.role === "admin";
+  const isCustomerOwner =
+    String(booking.customerEmail ?? "").toLowerCase() === req.user.email;
+  const isAssignedManager =
+    req.user.role === "manager" &&
+    String(booking.managerEmail ?? "").toLowerCase() === req.user.email;
+
+  if (!isAdmin && !isCustomerOwner && !isAssignedManager) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you do not have access to this booking review",
+    });
     return;
   }
 
@@ -105,6 +162,13 @@ const getReviewByBookingId = async (
 };
 
 const createReview = async (req: Request, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const body = req.body ?? {};
   const bookingId =
     typeof body.bookingId === "string" ? body.bookingId.trim() : "";
@@ -159,7 +223,14 @@ const createReview = async (req: Request, res: Response) => {
     return;
   }
 
-  // TODO (Auth): Verify req.user.email matches booking.customerEmail once BetterAuth JWT is integrated
+  if (String(booking.customerEmail ?? "").toLowerCase() !== req.user.email) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only review your own bookings",
+    });
+    return;
+  }
+
   if (booking.bookingStatus !== "Completed") {
     res.status(400).json({
       success: false,
@@ -193,8 +264,8 @@ const createReview = async (req: Request, res: Response) => {
     packageId: new ObjectId(packageIdStr),
     packageName: String(snapshot.name ?? ""),
     managerEmail: String(booking.managerEmail ?? ""),
-    customerEmail: String(booking.customerEmail ?? ""),
-    customerName: String(booking.customerName ?? ""),
+    customerEmail: req.user.email,
+    customerName: String(booking.customerName ?? req.user.name),
     rating,
     comment,
   });
@@ -207,16 +278,34 @@ const createReview = async (req: Request, res: Response) => {
 };
 
 const deleteReview = async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid review ID" });
     return;
   }
 
-  // TODO (Auth): Restrict deletion to the review owner or admin once BetterAuth JWT is integrated
   const existing = await ReviewService.getReviewById(id);
   if (!existing) {
     res.status(404).json({ success: false, message: "Review not found" });
+    return;
+  }
+
+  const isAdmin = req.user.role === "admin";
+  const isOwner =
+    String(existing.customerEmail ?? "").toLowerCase() === req.user.email;
+
+  if (!isAdmin && !isOwner) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only delete your own reviews",
+    });
     return;
   }
 

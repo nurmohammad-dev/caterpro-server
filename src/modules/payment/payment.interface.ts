@@ -25,7 +25,7 @@ export type TPayment = {
 
 export type TPaymentCreatePayload = Omit<
   TPayment,
-  "stripePaymentIntentId" | "paidAt" | "createdAt" | "updatedAt"
+  "status" | "stripePaymentIntentId" | "paidAt" | "createdAt" | "updatedAt"
 >;
 
 export type TPaymentQuery = {

@@ -177,6 +177,7 @@ const createPendingPayment = async (payload: TPaymentCreatePayload) => {
   const now = new Date();
   const newPayment: TPayment = {
     ...payload,
+    status: "Pending",
     stripePaymentIntentId: "",
     paidAt: null,
     createdAt: now,

@@ -14,7 +14,6 @@ const parseMonthsParam = (raw: string): number => {
 };
 
 const getAdminAnalytics = async (req: Request, res: Response) => {
-  // TODO (Auth): Restrict this endpoint strictly to Admin role via BetterAuth JWT middleware
   const months = parseMonthsParam(getQueryString(req.query.months));
   const data = await AnalyticsService.getAdminAnalytics(months);
 
@@ -26,12 +25,29 @@ const getAdminAnalytics = async (req: Request, res: Response) => {
 };
 
 const getManagerAnalytics = async (req: Request, res: Response) => {
-  // TODO (Auth): Read managerEmail from verified JWT (req.user.email) for Manager role
-  const managerEmail = getQueryString(req.query.managerEmail).toLowerCase();
-  if (!managerEmail || !EMAIL_REGEX.test(managerEmail)) {
-    res.status(400).json({
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
+  const requestedEmail = getQueryString(req.query.managerEmail).toLowerCase();
+  let managerEmail = req.user.email;
+
+  if (req.user.role === "admin") {
+    if (!requestedEmail || !EMAIL_REGEX.test(requestedEmail)) {
+      res.status(400).json({
+        success: false,
+        message: "A valid managerEmail query parameter is required",
+      });
+      return;
+    }
+    managerEmail = requestedEmail;
+  } else if (requestedEmail && requestedEmail !== req.user.email) {
+    res.status(403).json({
       success: false,
-      message: "A valid managerEmail query parameter is required",
+      message: "Forbidden: you can only view your own analytics",
     });
     return;
   }
@@ -47,12 +63,29 @@ const getManagerAnalytics = async (req: Request, res: Response) => {
 };
 
 const getCustomerAnalytics = async (req: Request, res: Response) => {
-  // TODO (Auth): Read customerEmail from verified JWT (req.user.email) for Customer role
-  const customerEmail = getQueryString(req.query.customerEmail).toLowerCase();
-  if (!customerEmail || !EMAIL_REGEX.test(customerEmail)) {
-    res.status(400).json({
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
+  const requestedEmail = getQueryString(req.query.customerEmail).toLowerCase();
+  let customerEmail = req.user.email;
+
+  if (req.user.role === "admin") {
+    if (!requestedEmail || !EMAIL_REGEX.test(requestedEmail)) {
+      res.status(400).json({
+        success: false,
+        message: "A valid customerEmail query parameter is required",
+      });
+      return;
+    }
+    customerEmail = requestedEmail;
+  } else if (requestedEmail && requestedEmail !== req.user.email) {
+    res.status(403).json({
       success: false,
-      message: "A valid customerEmail query parameter is required",
+      message: "Forbidden: you can only view your own analytics",
     });
     return;
   }
