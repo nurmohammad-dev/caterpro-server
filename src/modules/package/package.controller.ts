@@ -77,6 +77,8 @@ const getAllPackages = async (req: Request, res: Response) => {
   const sortRaw = getQueryString(req.query.sort);
   const featuredRaw = getQueryString(req.query.featured);
   const includeUnavailableRaw = getQueryString(req.query.includeUnavailable);
+  const mineRaw = getQueryString(req.query.mine);
+  const managerEmailRaw = getQueryString(req.query.managerEmail);
   const pageRaw = getQueryString(req.query.page);
   const limitRaw = getQueryString(req.query.limit);
 
@@ -139,9 +141,44 @@ const getAllPackages = async (req: Request, res: Response) => {
     query.featured = true;
   }
 
-  // TODO (Auth): Restrict includeUnavailable=true to Admin and Manager roles once JWT middleware is added
+  // Restrict mine=true to authenticated managers and admins
+  if (mineRaw === "true") {
+    if (
+      !req.user ||
+      (req.user.role !== "manager" && req.user.role !== "admin")
+    ) {
+      res.status(403).json({
+        success: false,
+        message: "Only managers and admins can list their own packages",
+      });
+      return;
+    }
+    query.managerEmail = req.user.email;
+  } else if (managerEmailRaw) {
+    if (!req.user || req.user.role !== "admin") {
+      res.status(403).json({
+        success: false,
+        message: "Only admins can filter packages by another manager email",
+      });
+      return;
+    }
+    query.managerEmail = managerEmailRaw.toLowerCase();
+  }
+
+  // Restrict unavailable packages to admins and the owning manager
   if (includeUnavailableRaw === "true") {
-    query.includeUnavailable = true;
+    if (req.user?.role === "admin") {
+      query.includeUnavailable = true;
+    } else if (req.user?.role === "manager") {
+      query.includeUnavailable = true;
+      query.managerEmail = req.user.email;
+    } else {
+      res.status(403).json({
+        success: false,
+        message: "Only managers and admins can view unavailable packages",
+      });
+      return;
+    }
   }
 
   // Parse and clamp pagination parameters to safe ranges
@@ -182,6 +219,18 @@ const getPackageById = async (req: Request<{ id: string }>, res: Response) => {
     return;
   }
 
+  if (pkg.isAvailable === false) {
+    const isAdmin = req.user?.role === "admin";
+    const isOwnerManager =
+      req.user?.role === "manager" &&
+      String(pkg.managerEmail ?? "").toLowerCase() === req.user.email;
+
+    if (!isAdmin && !isOwnerManager) {
+      res.status(404).json({ success: false, message: "Package not found" });
+      return;
+    }
+  }
+
   res.status(200).json({
     success: true,
     message: "Package retrieved successfully",
@@ -190,6 +239,13 @@ const getPackageById = async (req: Request<{ id: string }>, res: Response) => {
 };
 
 const createPackage = async (req: Request, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const body = req.body ?? {};
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const description =
@@ -202,9 +258,17 @@ const createPackage = async (req: Request, res: Response) => {
     typeof body.additionalInfo === "string" ? body.additionalInfo.trim() : "";
   const businessName =
     typeof body.businessName === "string" ? body.businessName.trim() : "";
-  // TODO (Auth): Read managerEmail from verified JWT (req.user) once BetterAuth is integrated
+
+  // Managers always own the packages they create; admins may assign a manager email
+  const requestedManagerEmail =
+    typeof body.managerEmail === "string"
+      ? body.managerEmail.trim().toLowerCase()
+      : "";
   const managerEmail =
-    typeof body.managerEmail === "string" ? body.managerEmail.trim() : "";
+    req.user.role === "admin" && requestedManagerEmail
+      ? requestedManagerEmail
+      : req.user.email;
+
   const isAvailable =
     typeof body.isAvailable === "boolean" ? body.isAvailable : true;
   const isFeatured =
@@ -282,9 +346,33 @@ const createPackage = async (req: Request, res: Response) => {
 };
 
 const updatePackage = async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid package ID" });
+    return;
+  }
+
+  const existing = await PackageService.getPackageById(id);
+  if (!existing) {
+    res.status(404).json({ success: false, message: "Package not found" });
+    return;
+  }
+
+  if (
+    req.user.role === "manager" &&
+    String(existing.managerEmail ?? "").toLowerCase() !== req.user.email
+  ) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only update your own packages",
+    });
     return;
   }
 
@@ -429,9 +517,33 @@ const updatePackage = async (req: Request<{ id: string }>, res: Response) => {
 };
 
 const deletePackage = async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid package ID" });
+    return;
+  }
+
+  const existing = await PackageService.getPackageById(id);
+  if (!existing) {
+    res.status(404).json({ success: false, message: "Package not found" });
+    return;
+  }
+
+  if (
+    req.user.role === "manager" &&
+    String(existing.managerEmail ?? "").toLowerCase() !== req.user.email
+  ) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only delete your own packages",
+    });
     return;
   }
 

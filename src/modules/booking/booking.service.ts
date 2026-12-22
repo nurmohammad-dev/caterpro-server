@@ -1,4 +1,4 @@
-import { ObjectId, type Document, type WithId } from "mongodb";
+import { ObjectId, type Document, type WithId, type PushOperator } from "mongodb";
 import { getCollections } from "../../config/db.js";
 import type {
   TBooking,
@@ -127,7 +127,7 @@ const updateBookingStatus = async (
           status: nextStatus,
           updatedAt: now,
         },
-      },
+      } as unknown as PushOperator<Document>,
     },
     { returnDocument: "after" }
   );

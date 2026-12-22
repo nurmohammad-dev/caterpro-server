@@ -36,16 +36,21 @@ const ALL_PAYMENT_STATUSES: TPaymentStatus[] = [
   "Refunded",
 ];
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 const getQueryString = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
 const getAllBookings = async (req: Request, res: Response) => {
-  // TODO (Auth): Scope results strictly by req.user role and email once BetterAuth JWT is integrated
-  const customerEmail = getQueryString(req.query.customerEmail);
-  const managerEmail = getQueryString(req.query.managerEmail);
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
+  const customerEmailParam = getQueryString(req.query.customerEmail);
+  const managerEmailParam = getQueryString(req.query.managerEmail);
   const bookingStatusRaw = getQueryString(req.query.bookingStatus);
   const paymentStatusRaw = getQueryString(req.query.paymentStatus);
   const search = getQueryString(req.query.search);
@@ -59,8 +64,17 @@ const getAllBookings = async (req: Request, res: Response) => {
     limit: 10,
   };
 
-  if (customerEmail) query.customerEmail = customerEmail;
-  if (managerEmail) query.managerEmail = managerEmail;
+  // Scope list strictly by authenticated role so users cannot view others' bookings
+  if (req.user.role === "customer") {
+    query.customerEmail = req.user.email;
+  } else if (req.user.role === "manager") {
+    query.managerEmail = req.user.email;
+    if (customerEmailParam) query.customerEmail = customerEmailParam;
+  } else {
+    if (customerEmailParam) query.customerEmail = customerEmailParam;
+    if (managerEmailParam) query.managerEmail = managerEmailParam;
+  }
+
   if (search) query.search = search;
 
   if (bookingStatusRaw) {
@@ -126,6 +140,13 @@ const getAllBookings = async (req: Request, res: Response) => {
 };
 
 const getBookingById = async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid booking ID" });
@@ -138,6 +159,21 @@ const getBookingById = async (req: Request<{ id: string }>, res: Response) => {
     return;
   }
 
+  const isAdmin = req.user.role === "admin";
+  const isCustomerOwner =
+    String(booking.customerEmail ?? "").toLowerCase() === req.user.email;
+  const isAssignedManager =
+    req.user.role === "manager" &&
+    String(booking.managerEmail ?? "").toLowerCase() === req.user.email;
+
+  if (!isAdmin && !isCustomerOwner && !isAssignedManager) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you do not have access to this booking",
+    });
+    return;
+  }
+
   res.status(200).json({
     success: true,
     message: "Booking retrieved successfully",
@@ -146,6 +182,13 @@ const getBookingById = async (req: Request<{ id: string }>, res: Response) => {
 };
 
 const createBooking = async (req: Request, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const body = req.body ?? {};
   const packageId =
     typeof body.packageId === "string" ? body.packageId.trim() : "";
@@ -159,41 +202,25 @@ const createBooking = async (req: Request, res: Response) => {
     typeof body.specialInstructions === "string"
       ? body.specialInstructions.trim()
       : "";
-  // TODO (Auth): Read customerEmail and customerName from verified JWT (req.user)
-  const customerEmail =
-    typeof body.customerEmail === "string"
-      ? body.customerEmail.trim().toLowerCase()
-      : "";
+
+  // Always derive customer identity from the verified JWT user
+  const customerEmail = req.user.email;
   const customerName =
-    typeof body.customerName === "string" ? body.customerName.trim() : "";
+    req.user.name.trim() ||
+    (typeof body.customerName === "string" ? body.customerName.trim() : "");
   const guestCount = Number(body.guestCount);
 
-  if (
-    !packageId ||
-    !eventType ||
-    !eventDateRaw ||
-    !location ||
-    !customerEmail ||
-    !customerName
-  ) {
+  if (!packageId || !eventType || !eventDateRaw || !location || !customerName) {
     res.status(400).json({
       success: false,
       message:
-        "packageId, eventType, eventDate, location, customerName, and customerEmail are required",
+        "packageId, eventType, eventDate, and location are required",
     });
     return;
   }
 
   if (!isValidObjectId(packageId)) {
     res.status(400).json({ success: false, message: "Invalid packageId" });
-    return;
-  }
-
-  if (!EMAIL_REGEX.test(customerEmail)) {
-    res.status(400).json({
-      success: false,
-      message: "Please provide a valid customerEmail",
-    });
     return;
   }
 
@@ -254,7 +281,7 @@ const createBooking = async (req: Request, res: Response) => {
     ? (pkg.menuItems as TMenuItem[])
     : [];
 
-  const managerEmail = String(pkg.managerEmail ?? "");
+  const managerEmail = String(pkg.managerEmail ?? "").toLowerCase();
 
   const booking = await BookingService.createBooking({
     packageId: pkg._id,
@@ -288,16 +315,34 @@ const createBooking = async (req: Request, res: Response) => {
 };
 
 const cancelBooking = async (req: Request<{ id: string }>, res: Response) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid booking ID" });
     return;
   }
 
-  // TODO (Auth): Verify req.user.email owns this booking once BetterAuth JWT is integrated
   const booking = await BookingService.getBookingById(id);
   if (!booking) {
     res.status(404).json({ success: false, message: "Booking not found" });
+    return;
+  }
+
+  const isAdmin = req.user.role === "admin";
+  const isOwner =
+    String(booking.customerEmail ?? "").toLowerCase() === req.user.email;
+
+  if (!isAdmin && !isOwner) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only cancel your own bookings",
+    });
     return;
   }
 
@@ -334,6 +379,13 @@ const updateBookingStatus = async (
   req: Request<{ id: string }>,
   res: Response
 ) => {
+  if (!req.user) {
+    res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+    return;
+  }
+
   const { id } = req.params;
   if (!isValidObjectId(id)) {
     res.status(400).json({ success: false, message: "Invalid booking ID" });
@@ -370,10 +422,20 @@ const updateBookingStatus = async (
     return;
   }
 
-  // TODO (Auth): Verify caller is the assigned manager or admin once BetterAuth JWT is integrated
   const booking = await BookingService.getBookingById(id);
   if (!booking) {
     res.status(404).json({ success: false, message: "Booking not found" });
+    return;
+  }
+
+  if (
+    req.user.role === "manager" &&
+    String(booking.managerEmail ?? "").toLowerCase() !== req.user.email
+  ) {
+    res.status(403).json({
+      success: false,
+      message: "Forbidden: you can only manage your own assigned bookings",
+    });
     return;
   }
 

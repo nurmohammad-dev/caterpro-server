@@ -19,6 +19,14 @@ const getAllPackages = async (query: TPackageQuery) => {
     filter.isAvailable = true;
   }
 
+  // Scope packages to a specific manager email (case-insensitive)
+  if (query.managerEmail) {
+    filter.managerEmail = {
+      $regex: `^${escapeRegex(query.managerEmail)}$`,
+      $options: "i",
+    };
+  }
+
   // Case-insensitive partial search by package name
   if (query.search) {
     filter.name = { $regex: escapeRegex(query.search), $options: "i" };

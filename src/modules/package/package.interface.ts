@@ -40,6 +40,7 @@ export type TPackageQuery = {
   sort?: TPackageSortOption;
   featured?: boolean;
   includeUnavailable?: boolean;
+  managerEmail?: string;
   page: number;
   limit: number;
 };
