@@ -7,6 +7,7 @@ import express, {
 } from "express";
 import { env } from "./config/env.js";
 import { closeDB, connectDB } from "./config/db.js";
+import { userRoutes } from "./modules/user/user.route.js";
 import { categoryRoutes } from "./modules/category/category.route.js";
 import { packageRoutes } from "./modules/package/package.route.js";
 import { bookingRoutes } from "./modules/booking/booking.route.js";
@@ -26,6 +27,7 @@ app.use(
   cors({
     origin: allowedOrigins,
     credentials: true,
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 
@@ -42,6 +44,7 @@ app.get("/", (_req: Request, res: Response) => {
   res.send("CaterPro Server is running!");
 });
 
+app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/packages", packageRoutes);
 app.use("/api/v1/bookings", bookingRoutes);

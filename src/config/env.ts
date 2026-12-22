@@ -10,13 +10,24 @@ const requireEnv = (key: string): string => {
   return value;
 };
 
+const stripTrailingSlash = (url: string): string => url.replace(/\/+$/, "");
+
+const clientUrl = stripTrailingSlash(
+  process.env.CLIENT_URL || "http://localhost:3000"
+);
+
 export const env = {
   PORT: Number(process.env.PORT) || 5000,
   NODE_ENV: process.env.NODE_ENV || "development",
   MONGODB_URI: requireEnv("MONGODB_URI"),
   DB_NAME: process.env.DB_NAME || "caterpro",
-  CLIENT_URL: process.env.CLIENT_URL || "http://localhost:3000",
-  SERVER_URL: process.env.SERVER_URL || "http://localhost:5000",
+  CLIENT_URL: clientUrl,
+  SERVER_URL: stripTrailingSlash(
+    process.env.SERVER_URL || "http://localhost:5000"
+  ),
+  BETTER_AUTH_URL: stripTrailingSlash(
+    process.env.BETTER_AUTH_URL || clientUrl
+  ),
   STRIPE_SECRET_KEY: (process.env.STRIPE_SECRET_KEY ?? "").trim(),
   STRIPE_WEBHOOK_SECRET: (process.env.STRIPE_WEBHOOK_SECRET ?? "").trim(),
   STRIPE_CURRENCY: (process.env.STRIPE_CURRENCY ?? "bdt").trim().toLowerCase(),
