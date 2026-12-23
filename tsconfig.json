@@ -6,6 +6,7 @@
     "moduleResolution": "nodenext",
     "target": "es2022",
     "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
     "sourceMap": true,
     "strict": true,
     "verbatimModuleSyntax": true,
