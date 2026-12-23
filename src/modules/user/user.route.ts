@@ -8,7 +8,7 @@ const router = Router();
 router.get("/me", verifyToken, UserController.getMe);
 router.patch("/me", verifyToken, UserController.updateMe);
 
-// Admin-only user and role management routes
+// Admin-only user, role, and account status management routes
 router.get("/", verifyToken, verifyAdmin, UserController.getAllUsers);
 router.get("/:id", verifyToken, verifyAdmin, UserController.getUserById);
 router.patch(
@@ -16,6 +16,12 @@ router.patch(
   verifyToken,
   verifyAdmin,
   UserController.updateUserRole
+);
+router.patch(
+  "/:id/status",
+  verifyToken,
+  verifyAdmin,
+  UserController.updateUserStatus
 );
 
 export const userRoutes = router;
