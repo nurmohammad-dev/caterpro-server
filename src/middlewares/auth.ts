@@ -12,6 +12,7 @@ export type TAuthUser = {
   email: string;
   role: TUserRole;
   image: string;
+  isActive: boolean;
 };
 
 declare global {
@@ -73,7 +74,7 @@ const verifyJwtAndLoadUser = async (
     return null;
   }
 
-  // Look up the live user document so role updates take effect immediately
+  // Look up the live user document so role and active status updates take effect immediately
   const { usersCollection } = await getCollections();
   const userDoc =
     ObjectId.isValid(tokenUserId) && OBJECT_ID_REGEX.test(tokenUserId)
@@ -95,6 +96,7 @@ const verifyJwtAndLoadUser = async (
     email: dbEmail,
     role: resolveRole(userDoc.role),
     image: typeof userDoc.image === "string" ? userDoc.image : "",
+    isActive: userDoc.isActive !== false,
   };
 };
 
@@ -118,6 +120,15 @@ export const verifyToken = async (
       res.status(401).json({
         success: false,
         message: "User account not found or token is invalid",
+      });
+      return;
+    }
+
+    if (!user.isActive) {
+      res.status(403).json({
+        success: false,
+        message:
+          "Your account has been deactivated. Please contact an administrator.",
       });
       return;
     }
@@ -149,7 +160,7 @@ export const verifyToken = async (
   }
 };
 
-// Attaches req.user when a valid Bearer token is present, without blocking anonymous requests
+// Attaches req.user when a valid active Bearer token is present, without blocking anonymous requests
 export const optionalAuth = async (
   req: Request,
   _res: Response,
@@ -163,7 +174,7 @@ export const optionalAuth = async (
 
   try {
     const user = await verifyJwtAndLoadUser(token);
-    if (user) {
+    if (user && user.isActive) {
       req.user = user;
     }
   } catch {

@@ -12,6 +12,12 @@ const SAFE_USER_PROJECTION: Document = {
   role: 1,
   image: 1,
   emailVerified: 1,
+  isActive: 1,
+  contactNumber: 1,
+  address: 1,
+  businessName: 1,
+  description: 1,
+  businessImage: 1,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -19,6 +25,8 @@ const SAFE_USER_PROJECTION: Document = {
 type TRoleSummaryRow = {
   _id: string | null;
   count: number;
+  activeCount: number;
+  inactiveCount: number;
 };
 
 const getAllUsers = async (query: TUserQuery) => {
@@ -29,9 +37,15 @@ const getAllUsers = async (query: TUserQuery) => {
     filter.role = query.role;
   }
 
+  if (query.isActive === true) {
+    filter.isActive = { $ne: false };
+  } else if (query.isActive === false) {
+    filter.isActive = false;
+  }
+
   if (query.search) {
     const regex = { $regex: escapeRegex(query.search), $options: "i" };
-    filter.$or = [{ name: regex }, { email: regex }];
+    filter.$or = [{ name: regex }, { email: regex }, { businessName: regex }];
   }
 
   const skip = (query.page - 1) * query.limit;
@@ -50,6 +64,12 @@ const getAllUsers = async (query: TUserQuery) => {
           $group: {
             _id: "$role",
             count: { $sum: 1 },
+            activeCount: {
+              $sum: { $cond: [{ $ne: ["$isActive", false] }, 1, 0] },
+            },
+            inactiveCount: {
+              $sum: { $cond: [{ $eq: ["$isActive", false] }, 1, 0] },
+            },
           },
         },
       ])
@@ -61,20 +81,27 @@ const getAllUsers = async (query: TUserQuery) => {
     manager: 0,
     customer: 0,
   };
+  let activeUsers = 0;
+  let inactiveUsers = 0;
 
   for (const row of roleRows) {
     if (row._id === "admin") roleCounts.admin += row.count;
     else if (row._id === "manager") roleCounts.manager += row.count;
     else roleCounts.customer += row.count;
+
+    activeUsers += row.activeCount;
+    inactiveUsers += row.inactiveCount;
   }
 
   return {
-    users,
+    users: users.map((u) => ({ ...u, isActive: u.isActive !== false })),
     summary: {
       totalUsers: roleCounts.admin + roleCounts.manager + roleCounts.customer,
       admins: roleCounts.admin,
       managers: roleCounts.manager,
       customers: roleCounts.customer,
+      activeUsers,
+      inactiveUsers,
     },
     meta: {
       page: query.page,
@@ -87,10 +114,11 @@ const getAllUsers = async (query: TUserQuery) => {
 
 const getUserById = async (id: string): Promise<WithId<Document> | null> => {
   const { usersCollection } = await getCollections();
-  return usersCollection.findOne(
+  const user = await usersCollection.findOne(
     { _id: new ObjectId(id) },
     { projection: SAFE_USER_PROJECTION }
   );
+  return user ? { ...user, isActive: user.isActive !== false } : null;
 };
 
 const updateUserRole = async (
@@ -98,7 +126,7 @@ const updateUserRole = async (
   role: TUserRole
 ): Promise<WithId<Document> | null> => {
   const { usersCollection } = await getCollections();
-  return usersCollection.findOneAndUpdate(
+  const updated = await usersCollection.findOneAndUpdate(
     { _id: new ObjectId(id) },
     {
       $set: {
@@ -111,6 +139,28 @@ const updateUserRole = async (
       projection: SAFE_USER_PROJECTION,
     }
   );
+  return updated ? { ...updated, isActive: updated.isActive !== false } : null;
+};
+
+const updateUserStatus = async (
+  id: string,
+  isActive: boolean
+): Promise<WithId<Document> | null> => {
+  const { usersCollection } = await getCollections();
+  const updated = await usersCollection.findOneAndUpdate(
+    { _id: new ObjectId(id) },
+    {
+      $set: {
+        isActive,
+        updatedAt: new Date(),
+      },
+    },
+    {
+      returnDocument: "after",
+      projection: SAFE_USER_PROJECTION,
+    }
+  );
+  return updated ? { ...updated, isActive: updated.isActive !== false } : null;
 };
 
 const updateOwnProfile = async (
@@ -126,8 +176,23 @@ const updateOwnProfile = async (
   if (payload.image !== undefined) {
     updateFields.image = payload.image;
   }
+  if (payload.contactNumber !== undefined) {
+    updateFields.contactNumber = payload.contactNumber;
+  }
+  if (payload.address !== undefined) {
+    updateFields.address = payload.address;
+  }
+  if (payload.businessName !== undefined) {
+    updateFields.businessName = payload.businessName;
+  }
+  if (payload.description !== undefined) {
+    updateFields.description = payload.description;
+  }
+  if (payload.businessImage !== undefined) {
+    updateFields.businessImage = payload.businessImage;
+  }
 
-  return usersCollection.findOneAndUpdate(
+  const updated = await usersCollection.findOneAndUpdate(
     { _id: new ObjectId(id) },
     { $set: updateFields },
     {
@@ -135,11 +200,13 @@ const updateOwnProfile = async (
       projection: SAFE_USER_PROJECTION,
     }
   );
+  return updated ? { ...updated, isActive: updated.isActive !== false } : null;
 };
 
 export const UserService = {
   getAllUsers,
   getUserById,
   updateUserRole,
+  updateUserStatus,
   updateOwnProfile,
 };
